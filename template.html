@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>When conflict rises, who flees?</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#fcfcfb;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#0b0b0b}
+#page{width:1400px;height:1016px;position:absolute;left:50%;top:50%;transform-origin:center}
+svg{display:block}text{fill:#52514e;font-size:13px}
+.h1{font-size:24px;font-weight:700;fill:#0b0b0b}.h2{font-size:15px;font-weight:700;fill:#0b0b0b}
+.note{font-size:12.5px;fill:#6b6a66}.name{font-size:13.5px;fill:#0b0b0b}
+.btn{cursor:pointer}.btn rect{fill:#fff;stroke:#c9c8c2}.btn.on rect{fill:#0b0b0b;stroke:#0b0b0b}.btn.on text{fill:#fff}
+#tip{position:fixed;pointer-events:none;background:#fff;border:1px solid #c9c8c2;border-radius:6px;padding:7px 9px;font-size:12px;line-height:1.45;box-shadow:0 3px 12px #0002;display:none;z-index:2}
+</style></head><body><div id="page"><svg id="s" width="1400" height="1016"></svg></div><div id="tip"></div>
+<script>/*D3*/</script><script>/*TOPO*/</script>
+<script>
+const DATA=__DATA__, WORLD=__WORLD__;
+const C=DATA.C,P=DATA.P,YEARS=d3.range(1989,2026),RED='#e34948',BLUE='#2a78d6',TYPE=['#4a3aa7','#eda100','#1baf7a'],TYPEN=['State-based','Non-state','One-sided (vs civilians)'];
+let sel='SYR',year=null,lag=0,sort='deaths',zoom=[0,444],front=-1;
+let prevY={};
+const svg=d3.select('#s'),tip=d3.select('#tip'),fmt=d3.format(','),si=v=>v>=1e6?d3.format('.1f')(v/1e6)+'M':v>=1e3?Math.round(v/1e3)+'k':''+v;
+function fit(){const k=Math.min(innerWidth/1400,innerHeight/1016);d3.select('#page').style('transform',`translate(-50%,-50%) scale(${k})`)}addEventListener('resize',fit);fit();
+function show(e,h){tip.html(h).style('display','block');const b=tip.node().getBoundingClientRect();tip.style('left',Math.min(e.clientX+14,innerWidth-b.width-6)+'px').style('top',Math.min(e.clientY+14,innerHeight-b.height-6)+'px')}
+const hide=()=>tip.style('display','none');
+const T=(g,x,y,t,c,a)=>g.append('text').attr('x',x).attr('y',y).attr('class',c||null).attr('text-anchor',a||null).text(t);
+// Pearson correlation of year-on-year changes in log values, displacement taken k years later
+function match(c,k){const d=C[c].deaths.map(v=>Math.log10(v+10)),f=C[c].disp.map(v=>Math.log10(v+100)),a=[],b=[];
+ for(let i=1;i<37;i++){a.push(d[i]-d[i-1]);const n=i+k;b.push(n<37?f[n]-f[n-1]:null)}
+ const x=a.filter((_,i)=>b[i]!==null),y=b.filter(v=>v!==null),mx=d3.mean(x),my=d3.mean(y);
+ return d3.sum(x,(v,i)=>(v-mx)*(y[i]-my))/Math.sqrt(d3.sum(x,v=>(v-mx)**2)*d3.sum(y,v=>(v-my)**2))}
+const LAGS=Object.keys(C).map(c=>d3.maxIndex([0,1,2,3],k=>match(c,k))),SAME=LAGS.filter(v=>v===0).length;
+function buttons(g,x,y,items,cur,on){let cx=x;items.forEach(([v,l])=>{const w=l.length*7.1+16,b=g.append('g').attr('class','btn'+(v===cur?' on':'')).attr('transform',`translate(${cx},${y})`).on('click',()=>on(v));b.append('rect').attr('width',w).attr('height',22).attr('rx',4);T(b,w/2,15,l,null,'middle');cx+=w+5})}
+// geography
+const land=topojson.feature(WORLD,WORLD.objects.countries).features.filter(d=>d.id!=='010');
+const byNum=new Map(land.map(d=>[+d.id,d]));
+function centre(info){const f=byNum.get(+info.num);if(!f)return null;let g=f.geometry;if(g.type==='MultiPolygon'){g={type:'Polygon',coordinates:d3.greatest(g.coordinates,p=>d3.geoArea({type:'Polygon',coordinates:p}))}}return d3.geoCentroid(g)}
+function draw(){
+ svg.selectAll('*').remove();hide();
+ const g=svg.append('g');
+ T(g,24,36,'When conflict rises, how many flee, where do they go, and how soon?','h1');
+ T(g,24,58,`Deaths and people fleeing abroad, 1989–2025. In ${SAME} of ${LAGS.length} countries the (often weak) link is strongest in the same year.`);
+ // legend
+ g.append('rect').attr('x',24).attr('y',74).attr('width',12).attr('height',12).attr('fill',RED);T(g,41,84,'▲ Conflict deaths that year (UCDP best estimate)');
+ g.append('rect').attr('x',380).attr('y',74).attr('width',12).attr('height',12).attr('fill',BLUE);T(g,397,84,'▼ People who fled abroad (UNHCR new flows)');
+ T(g,24,104,'Full height = 80k deaths (up) or 1M people (down); larger values are cut off and written in the bar. Linear scales.','note');
+ // controls
+ T(g,24,132,'Sort by');buttons(g,72,117,[['deaths','Deaths'],['disp','Displaced'],['match','Link strength']],sort,v=>{sort=v;draw()});
+ T(g,24,150,'Click a row or a year.','note');
+ T(g,345,132,'Shift blue back by');buttons(g,470,117,[[0,'0 yr'],[1,'1 yr'],[2,'2 yr']],lag,v=>{lag=v;draw()});
+ // mirrored small multiples
+ const X0=152,W=16.6,Y0=188,H=42.5,half=20;
+ const rows=DATA.top.slice();if(!rows.includes(sel))rows[rows.length-1]=sel;
+ rows.sort((a,b)=>sort==='match'?match(b,lag)-match(a,lag):d3.sum(C[b][sort])-d3.sum(C[a][sort]));
+ const CD=80000,CF=1000000,hd=d3.scaleLinear([0,CD],[0,half]).clamp(true),hf=d3.scaleLinear([0,CF],[0,half]).clamp(true);
+ [1989,1994,2000,2005,2010,2015,2020,2025].forEach(y=>T(g,X0+(y-1989)*W+W/2,Y0-10,y,null,'middle'));
+ T(g,X0+37*W+34,Y0-22,'Link','note','middle');T(g,X0+37*W+34,Y0-10,'(−1 to 1)','note','middle');
+ if(year)g.append('rect').attr('x',X0+(year-1989)*W).attr('y',Y0-4).attr('width',W).attr('height',rows.length*H).attr('fill','#0b0b0b').attr('opacity',.08);
+ // after a re-sort, each row slides from its old position so the eye can follow it
+ const nowY={},still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ rows.forEach((c,r)=>{const cy=Y0+r*H+H/2-4,row=g.append('g').attr('data-country',c);nowY[c]=cy;
+  if(!still&&c in prevY&&prevY[c]!==cy)row.attr('transform',`translate(0,${prevY[c]-cy})`).transition().duration(900).ease(d3.easeCubicInOut).attr('transform','translate(0,0)');
+  if(c===sel)row.append('rect').attr('x',20).attr('y',cy-H/2+1).attr('width',X0+37*W+45).attr('height',H-2).attr('fill','#f1efe6').attr('stroke','#0b0b0b').attr('stroke-width',.8);
+  T(row,28,cy+4,C[c].name,'name').style('font-weight',c===sel?700:400);
+  row.append('line').attr('x1',X0).attr('x2',X0+37*W).attr('y1',cy).attr('y2',cy).attr('stroke','#d8d7d0');
+  YEARS.forEach((y,i)=>{const d=C[c].deaths[i],f=i+lag<37?C[c].disp[i+lag]:0;
+   if(d)row.append('rect').attr('x',X0+i*W+1).attr('y',cy-Math.max(.8,hd(d))).attr('width',W-3).attr('height',Math.max(.8,hd(d))).attr('fill',RED);
+   const cut=(v,dy)=>T(row,0,0,si(v),null,'middle').attr('transform',`translate(${X0+i*W+W/2-.5},${cy+dy}) rotate(-90)`).attr('dy','.35em').style('font-size','9px').style('font-weight',700).style('fill','#fff');
+   if(d>CD)cut(d,-half/2);
+   if(f)row.append('rect').attr('x',X0+i*W+1).attr('y',cy+1).attr('width',W-3).attr('height',Math.max(.8,hf(f))).attr('fill',BLUE);
+   if(f>CF)cut(f,1+half/2);
+   row.append('rect').attr('class','cell').attr('x',X0+i*W).attr('y',cy-H/2+2).attr('width',W).attr('height',H-4).attr('fill','transparent').style('cursor','pointer')
+    .on('mousemove',e=>show(e,`<b>${C[c].name}, ${y}</b><br>Conflict deaths: ${fmt(d)}<br>Fled abroad in ${y+lag<2026?y+lag:'(no data)'}: ${y+lag<2026?fmt(f):'–'}`)).on('mouseleave',hide)
+    .on('click',()=>{const same=sel===c&&year===y;sel=c;year=same?null:y;draw()})});
+  T(row,X0+37*W+34,cy+4,d3.format('.2f')(match(c,lag)),null,'middle').style('font-weight',c===sel?700:400);
+  row.selectAll('text.name').style('cursor','pointer').on('click',()=>{sel=c;year=null;draw()})});
+ prevY=nowY;
+ // destinations
+ const RX=850,key=year||'all',D=C[sel].dest[key]||{top:[],total:0};
+ T(g,RX,36,`Where people from ${C[sel].name} fled`,'h2');
+ T(g,RX,54,`${year||'All years 1989–2025'}: ${fmt(D.total)} recorded movements abroad. ${year?'Click again to reset.':''}`);
+ const fo0=g.append('g');
+ fo0.append('rect').attr('x',RX).attr('y',69).attr('width',11).attr('height',11).attr('fill','#0b0b0b');T(fo0,RX+15,79,'From');
+ fo0.append('rect').attr('x',RX+52).attr('y',69).attr('width',11).attr('height',11).attr('fill','#b7d3f6');T(fo0,RX+67,79,'Top 8 to');
+ fo0.append('line').attr('x1',RX+128).attr('x2',RX+150).attr('y1',75).attr('y2',75).attr('stroke',BLUE).attr('stroke-opacity',.65).attr('stroke-width',9);T(fo0,RX+155,79,`width = people (max ${si(d3.max(D.top,d=>d[1])||0)})`);
+ const fo=g.append('foreignObject').attr('x',RX+385).attr('y',62).attr('width',140).attr('height',26);
+ const s=fo.append('xhtml:select').attr('aria-label','Choose country').style('width','138px').on('change',function(){sel=this.value;year=null;draw()});
+ Object.keys(C).sort((a,b)=>d3.ascending(C[a].name,C[b].name)).forEach(c=>s.append('xhtml:option').attr('value',c).property('selected',c===sel).text(C[c].name));
+ const origin=byNum.get(+C[sel].num),o=centre(C[sel]),top=D.top.slice(0,8),dn=new Set(top.map(d=>+P[d[0]].num));
+ const pts=[o,...top.map(d=>centre(P[d[0]]))].filter(Boolean),lon0=o?o[0]:0;
+ const proj=d3.geoNaturalEarth1().rotate([-lon0,0]).fitExtent([[RX+30,115],[RX+496,345]],{type:'MultiPoint',coordinates:pts});
+ if(proj.scale()>900){proj.scale(900).translate([RX+263,230]);const c=proj(o);const t=proj.translate();proj.translate([t[0]+RX+263-c[0],t[1]+230-c[1]])}
+ proj.clipExtent([[RX,92],[RX+526,368]]);const path=d3.geoPath(proj);
+ g.append('rect').attr('x',RX).attr('y',92).attr('width',526).attr('height',276).attr('fill','#fff').attr('stroke','#e4e3dd');
+ g.selectAll(null).data(land).join('path').attr('d',path).attr('fill',d=>d===origin?'#0b0b0b':dn.has(+d.id)?'#b7d3f6':'#e8e7e1').attr('stroke','#fff').attr('stroke-width',.4);
+ const w=d3.scaleLinear([0,d3.max(top,d=>d[1])||1],[0,9]);
+ if(o)top.slice().reverse().forEach(([k,v])=>{const p=centre(P[k]);if(!p)return;g.append('path').attr('d',path({type:'LineString',coordinates:[o,p]})).attr('fill','none').attr('stroke',BLUE).attr('stroke-width',Math.max(1,w(v))).attr('stroke-opacity',.65).attr('stroke-linecap','round')
+   .on('mousemove',e=>show(e,`${C[sel].name} → <b>${P[k].name}</b><br>${fmt(v)} people`)).on('mouseleave',hide)});
+ if(o){const [x,y]=proj(o);g.append('circle').attr('cx',x).attr('cy',y).attr('r',4).attr('fill','#fff').attr('stroke','#0b0b0b').attr('stroke-width',2)}
+ const bx=d3.scaleLinear([0,d3.max(top,d=>d[1])||1],[0,300]);
+ top.forEach(([k,v],i)=>{const y=384+i*19;T(g,RX+140,y+10,P[k].name,null,'end');g.append('rect').attr('x',RX+148).attr('y',y+1).attr('width',bx(v)).attr('height',11).attr('fill',BLUE);T(g,RX+154+bx(v),y+11,si(v))});
+ // monthly detail with a range slider; only this group redraws while dragging
+ const MY=566;T(g,RX,MY,`${C[sel].name}: conflict deaths by month and type`,'h2');
+ // click a key entry to put that type on top of the stack
+ TYPEN.forEach((n,i)=>{const x=RX+[0,100,195][i],w=[88,84,160][i],k=g.append('g').style('cursor','pointer').attr('role','button').attr('aria-label',`Show ${n} in front`).attr('data-type',i).on('click',()=>{front=front===i?-1:i;draw()});
+  k.append('rect').attr('x',x-3).attr('y',MY+7).attr('width',w+4).attr('height',18).attr('rx',4).attr('fill',i===front?'#fff':'transparent').attr('stroke',i===front?'#0b0b0b':'none');
+  k.append('rect').attr('x',x).attr('y',MY+10).attr('width',11).attr('height',11).attr('fill',TYPE[i]);T(k,x+16,MY+20,n).style('font-weight',i===front?700:400)});
+ T(g,RX+526,MY+20,'Click key: front','note','end');
+ T(g,RX+526,MY,'Drag to zoom','note','end');
+ const M=C[sel].month,X0m=RX+38,X1m=RX+526,plot=g.append('g'),mon=(i,f)=>d3.utcFormat(f)(new Date(Date.UTC(1989,i,1)));
+ function detail(){
+  plot.selectAll('*').remove();
+  const [a0,a1]=zoom,V=M.slice(a0,a1),n=a1-a0,x=d3.scaleLinear([a0,a1],[X0m,X1m]),y=d3.scaleLinear([0,d3.max(V,d=>d3.max(d))||1],[MY+180,MY+34]).nice(),bw=(X1m-X0m)/n;
+  y.ticks(3).forEach(t=>{plot.append('line').attr('x1',X0m).attr('x2',X1m).attr('y1',y(t)).attr('y2',y(t)).attr('stroke','#e4e3dd');T(plot,RX+32,y(t)+4,si(t),'note','end')});
+  if(year){const p=Math.max(a0,(year-1989)*12),q=Math.min(a1,(year-1988)*12);if(q>p)plot.append('rect').attr('x',x(p)).attr('y',MY+34).attr('width',x(q)-x(p)).attr('height',146).attr('fill','#0b0b0b').attr('opacity',.08)}
+  V.forEach((d,j)=>{const i=a0+j;
+   // overlaid from zero: tallest drawn first, the clicked type drawn last (in front)
+   [0,1,2].sort((p,q)=>(p===front)-(q===front)||d[q]-d[p]).forEach(t=>{const v=d[t];if(v)plot.append('rect').attr('x',x(i)).attr('y',y(v)).attr('width',bw>4?bw-1:bw+.1).attr('height',y(0)-y(v)).attr('fill',TYPE[t])});
+   plot.append('rect').attr('x',x(i)).attr('y',MY+34).attr('width',bw).attr('height',146).attr('fill','transparent').on('mousemove',e=>show(e,`<b>${mon(i,'%b %Y')}</b><br>`+TYPEN.map((s,t)=>s+': '+fmt(d[t])).join('<br>')+'<br>Total: '+fmt(d3.sum(d)))).on('mouseleave',hide)});
+  // axis: months when zoomed close, years otherwise
+  const step=n<=18?3:n<=36?6:n<=96?12:n<=240?24:60;
+  d3.range(Math.ceil(a0/step)*step,a1,step).forEach(i=>T(plot,x(i)+bw/2,MY+195,step<12?mon(i,'%b %Y'):1989+i/12,'note','middle'));
+ }
+ detail();
+ // slider: a miniature of the whole series with a draggable window
+ const SY=MY+202,sx=d3.scaleLinear([0,444],[X0m,X1m]),sy=d3.scaleLinear([0,d3.max(M,d=>d3.sum(d))||1],[0,14]);
+ g.append('rect').attr('x',X0m).attr('y',SY).attr('width',X1m-X0m).attr('height',14).attr('fill','#efeee8');
+ M.forEach((d,i)=>{const v=d3.sum(d);if(v)g.append('rect').attr('x',sx(i)).attr('y',SY+14-sy(v)).attr('width',1.15).attr('height',sy(v)).attr('fill','#9b9a94')});
+ const brush=d3.brushX().extent([[X0m,SY],[X1m,SY+14]]).handleSize(9),bg=g.append('g').attr('class','slider');
+ const handles=bg.selectAll('.h').data([0,1]).join('rect').attr('class','h').attr('y',SY-2).attr('width',5).attr('height',18).attr('rx',2).attr('fill','#0b0b0b').attr('pointer-events','none');
+ const place=()=>handles.attr('x',k=>sx(zoom[k])-2.5).raise();
+ brush.on('brush end',e=>{if(!e.sourceEvent)return;
+  if(e.selection){let [p,q]=e.selection.map(v=>Math.round(sx.invert(v)));if(q-p<12){p=Math.min(p,432);q=p+12}zoom=[p,q]}else zoom=[0,444];
+  if(e.type==='end')bg.call(brush.move,zoom.map(sx));place();hide();detail()});
+ bg.call(brush).call(brush.move,zoom.map(sx));place();
+ bg.on('dblclick',()=>{zoom=[0,444];bg.call(brush.move,zoom.map(sx));place();detail()});
+ // lag profile
+ const LY=800;T(g,RX,LY,`How soon? Link strength by delay, ${C[sel].name}`,'h2');
+ const lx=d3.scaleLinear([-.4,1],[RX+110,RX+470]);
+ [0,1,2,3].forEach(k=>{const v=match(sel,k),yy=LY+16+k*22;T(g,RX+92,yy+11,k===0?'Same year':k+' yr later',null,'end');
+  g.append('rect').attr('x',Math.min(lx(0),lx(v))).attr('y',yy).attr('width',Math.abs(lx(v)-lx(0))).attr('height',14).attr('fill',k===lag?'#0b0b0b':'#9b9a94');T(g,v>=0?lx(v)+6:lx(0)+6,yy+11,d3.format('.2f')(v))});
+ g.append('line').attr('x1',lx(0)).attr('x2',lx(0)).attr('y1',LY+10).attr('y2',LY+104).attr('stroke','#0b0b0b');
+ ['Link = correlation of year-on-year changes (log scale) in deaths and in people fleeing.','1 means they rise and fall together. It does not show that one caused the other.'].forEach((t,i)=>T(g,RX,LY+126+i*15,t,'note'));
+ T(g,24,968,'Sources: UCDP Georeferenced Event Dataset 26.1; UNHCR Refugee Data Finder via the refugees R package 2026.6.1 (CC BY 4.0). Deaths from multi-month events are split evenly across their months.','note');
+ T(g,24,983,'Excludes people displaced inside their own country. Flows are yearly; one person can be counted more than once. Map: Natural Earth.','note');
+ g.attr('transform','translate(0,26)');
+ T(svg,700,19,'Viknesh Selvaganesan · 25375245 · Assignment 3 · CS7DS4 / CSU44065 Data Visualization','name','middle').style('font-weight',600).style('font-size','13.5px');
+ svg.append('line').attr('x1',24).attr('x2',1376).attr('y1',29).attr('y2',29).attr('stroke','#d8d7d0');
+}
+draw();
+</script></body></html>
